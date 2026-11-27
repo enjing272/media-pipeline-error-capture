@@ -6,11 +6,11 @@ export INFRAI_API_KEY="your-key"
 python -m src.capture_route
 ```
 
-In a Next.js media app, a worker can fail at more than one stage. I've seen a video pass ingest, crash in transcode, then hit a separate delivery fault. This service keeps those incidents distinct but folds repeat failures from the same asset step into a single group. It posts plain REST calls to Infrai, so there's no SDK to install and one key is enough for this capture path.
+A video can enter cleanly, fail during transcoding, and then hit a separate delivery problem. This service keeps those incidents apart while folding repeat failures from the same asset step into one useful group. It sends plain REST requests to Infrai, so there is no SDK to install and one key is enough for this capture path.
 
 ## The request a worker sends
 
-A worker posts its exception to our local route:
+Post the worker's exception to the local route:
 
 ```bash
 curl --request POST http://127.0.0.1:8000/capture-media-error \
@@ -27,7 +27,7 @@ curl --request POST http://127.0.0.1:8000/capture-media-error \
   }'
 ```
 
-The route answers with:
+The expected local response is:
 
 ```json
 {
@@ -37,13 +37,13 @@ The route answers with:
 }
 ```
 
-We accept three stages: `ingestion`, `processing`, and `delivery`. The fingerprint mixes `asset_id`, `stage`, and `operation`. Two transcode exceptions for `asset-42` therefore meet in one group, while a delivery exception for that asset stays separate. That's the business rule the tests lock in.
+The route accepts three stages: `ingestion`, `processing`, and `delivery`. The fingerprint combines `asset_id`, `stage`, and `operation`. Two transcode exceptions for `asset-42` therefore meet in the same group, while a delivery exception for that asset remains separate. That is the business decision covered by the tests.
 
 ## The copyable capture boundary
 
-`src/infrai_client.py` calls `POST /v1/errors/capture` with an explicit method and a Bearer credential from `INFRAI_API_KEY`. The one real gotcha: you must decode the `{ok, data, error, metadata}` envelope before you look at HTTP status. Skip that and a 200 with an error body slips through. Ordinary API rejections surface as `InfraiError`, and HTTP 429 retries with `Retry-After` or exponential delay. The worker's `event_id` becomes `Idempotency-Key`, so retrying the write identifies the same event.
+`src/infrai_client.py` calls `POST /v1/errors/capture` with an explicit method and Bearer credential from `INFRAI_API_KEY`. It decodes the `{ok, data, error, metadata}` envelope before considering HTTP status, surfaces ordinary API rejections as `InfraiError`, and retries HTTP 429 with `Retry-After` or exponential delay. The worker's `event_id` becomes `Idempotency-Key`, so retrying the write identifies the same event.
 
-The route maps client-side API rejections back to a 4xx and reserves 502 for upstream transport failures. Capture returns 202 because the exception is accepted for grouping; the original media job then runs its own retry or dead-letter policy.
+The route maps client-side API rejections back to a 4xx response and reserves 502 for upstream transport-class failures. Successful capture returns 202 because the worker's exception has been accepted for grouping; the original media job can then follow its own retry or dead-letter policy.
 
 ## Verify the grouping rule
 
@@ -53,11 +53,11 @@ The focused test sends two processing events with different event IDs but the sa
 python -m pytest -q
 ```
 
-This example stops at capture. Your media queue stays responsible for job retry and asset state, while Infrai receives the structured exception and grouping context.
+This example stops at capture. Your media queue remains responsible for job retry and asset state, while Infrai receives the structured exception and grouping context.
 
 ## Before this ships: Media Pipeline Error Capture
 
-The code stays simple on purpose. Here's what to set before going live: the details below apply to Media Pipeline Error Capture.
+The code stays simple on purpose — here's what to set up before going live: The details below apply to Media Pipeline Error Capture.
 
 **Account & key**
 
